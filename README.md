@@ -1,5 +1,7 @@
 # orioncli
 
+[![test](https://github.com/lightgatehq/orioncli/actions/workflows/test.yml/badge.svg)](https://github.com/lightgatehq/orioncli/actions/workflows/test.yml)
+
 A small command-line client for the [Orion API](https://mainnet.g.orionhq.run) —
 Stellar/Soroban lending data (positions, activity, protocols) served from Lightgate's
 gold read-model.
