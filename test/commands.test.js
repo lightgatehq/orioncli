@@ -1,0 +1,134 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { startMock, runCli, GOOD_TOKEN } = require('./helpers');
+const fx = require('./fixtures');
+
+const W = fx.WALLET;
+
+// Command happy paths, flag plumbing, and error rendering, all against the local
+// mock. Each run asserts both what the user sees and what the CLI sent upstream.
+
+test('health renders the formatted view without a key', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['health'], { env: { ORION_API_URL: mock.url } });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /status\s+ok/);
+    assert.match(r.stdout, /last indexed ledger\s+65947183/);
+    assert.equal(mock.requests.at(-1).path, '/v1/health');
+    assert.equal(mock.requests.at(-1).token, null, 'health is unauthenticated');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('--json emits the raw response body', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['health', '--json'], { env: { ORION_API_URL: mock.url } });
+    assert.equal(r.code, 0, r.stderr);
+    const parsed = JSON.parse(r.stdout);
+    assert.equal(parsed.data.status, 'ok');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('protocols dispatches to /v1/protocols with the token', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['protocols'], { env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN } });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /Protocols \(1\)/);
+    assert.match(r.stdout, /blend\s+Blend/);
+    assert.equal(mock.requests.at(-1).path, '/v1/protocols');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('activities renders rows and plumbs --limit into the query', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['activities', W, '--limit', '3'], {
+      env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN },
+    });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /\(3 rows\)/);
+    const last = mock.requests.at(-1);
+    assert.equal(last.path, `/v1/users/${W}/activities`);
+    assert.equal(last.query.limit, '3');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('activities plumbs --at-ledger through as as_of_ledger', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['activities', W, '--at-ledger', '65000000'], {
+      env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN },
+    });
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(mock.requests.at(-1).query.as_of_ledger, '65000000');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('positions renders the aggregate view', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['positions', W], {
+      env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN },
+    });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /total value \(USD\)\s+37407\.99/);
+    assert.equal(mock.requests.at(-1).path, `/v1/users/${W}/positions`);
+    assert.equal(mock.requests.at(-1).query.as_of_ledger, undefined, 'no pin by default');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('positions --at-ledger surfaces the server 501 verbatim', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['positions', W, '--at-ledger', '65000000'], {
+      env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN },
+    });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /request failed \(501\)/);
+    assert.match(r.stderr, /as_of_ledger is not supported for aggregate positions yet/);
+    assert.equal(mock.requests.at(-1).query.as_of_ledger, '65000000');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('a 401 renders the key-rejected guidance', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['protocols'], { env: { ORION_API_URL: mock.url, ORION_API_KEY: 'wrong-key' } });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /API key rejected \(401\)\. Set a valid ORION_API_KEY or run `orion init`\./);
+  } finally {
+    await mock.close();
+  }
+});
+
+test('a 429 passes the server rate-limit message through', async () => {
+  const mock = await startMock({
+    override: (req) => (req.path === '/v1/protocols' ? { status: 429, body: fx.rateLimited } : null),
+  });
+  try {
+    const r = await runCli(['protocols'], { env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN } });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /request failed \(429\)/);
+    assert.match(r.stderr, /Rate limit exceeded\. Retry in 25 seconds/);
+  } finally {
+    await mock.close();
+  }
+});

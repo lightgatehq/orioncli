@@ -12,6 +12,9 @@
   "bugs": {
     "url": "https://github.com/lightgatehq/orioncli/issues"
   },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
   "keywords": [
     "orion",
     "stellar",

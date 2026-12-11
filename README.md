@@ -229,6 +229,22 @@ The CLI aims for one clear line on failure:
   `429` the API returns are passed through with their own messages).
 - **Network failure** → `could not reach <host> (<reason>)`.
 
+## Tests
+
+The suite is dependency-free, like the CLI: it uses the built-in `node:test`
+runner and `node:assert`, with a local `node:http` server standing in for the API
+so nothing touches the network.
+
+```sh
+npm test      # node --test test/*.test.js
+```
+
+It covers argument parsing and dispatch, the `env > config file > error`
+precedence, `init` (writes mode 600, rejects a bad key, writes nothing on
+failure), error rendering (401 guidance, 429 passthrough, the aggregate-positions
+501 surfaced verbatim), and the `health`/`positions`/`activities`/`protocols`
+happy paths. Node 18 and 22 run it on every push (see the badge above).
+
 ## No telemetry
 
 The CLI makes no calls other than the Orion request a command needs. No analytics, no
