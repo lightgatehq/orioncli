@@ -1,0 +1,417 @@
+#!/usr/bin/env node
+'use strict';
+
+// orion — a lightweight, dependency-free CLI for the Orion API.
+// Node >= 18 only (uses the global fetch and WHATWG URL). No third-party
+// packages, no telemetry, no update checks: the only network calls are the
+// Orion requests a command explicitly makes.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const readline = require('node:readline');
+
+const pkg = require('../package.json');
+
+const DEFAULT_API_URL = 'https://mainnet.g.orionhq.run';
+const TOKEN_HEADER = 'x-orion-token';
+
+function configDir() {
+  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  return path.join(base, 'orion');
+}
+
+function configPath() {
+  return path.join(configDir(), 'config.json');
+}
+
+function readConfig() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+// Resolution precedence, applied everywhere: environment variable first, then
+// the config file written by `orion init`, then the built-in default (for the
+// URL) or an error telling you how to set a key.
+function resolveApiUrl(config) {
+  return (process.env.ORION_API_URL || config.apiUrl || DEFAULT_API_URL).replace(/\/+$/, '');
+}
+
+function resolveApiKey(config) {
+  return process.env.ORION_API_KEY || config.apiKey || null;
+}
+
+function fail(message, code = 1) {
+  process.stderr.write(`error: ${message}\n`);
+  process.exit(code);
+}
+
+function requireKey(config) {
+  const key = resolveApiKey(config);
+  if (!key) {
+    fail('no API key found. Run `orion init` or set ORION_API_KEY.', 2);
+  }
+  return key;
+}
+
+async function apiGet(baseUrl, pathname, { key, query } = {}) {
+  const target = new URL(baseUrl + pathname);
+  if (query) {
+    for (const [name, value] of Object.entries(query)) {
+      if (value != null) target.searchParams.set(name, value);
+    }
+  }
+  const headers = { accept: 'application/json', 'user-agent': `orion-cli/${pkg.version}` };
+  if (key) headers[TOKEN_HEADER] = key;
+
+  let res;
+  try {
+    res = await fetch(target, { headers });
+  } catch (err) {
+    fail(`could not reach ${target.origin} (${err.message})`);
+    return; // unreachable; fail() exits
+  }
+
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // leave json null for non-JSON bodies (surfaced in error excerpts)
+  }
+  return { status: res.status, ok: res.ok, text, json };
+}
+
+function handleHttpError(res) {
+  if (res.status === 401) {
+    fail('API key rejected (401). Set a valid ORION_API_KEY or run `orion init`.');
+  }
+  const excerpt = (res.text || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  fail(`request failed (${res.status})${excerpt ? ': ' + excerpt : ''}`);
+}
+
+function printJson(value) {
+  process.stdout.write(JSON.stringify(value, null, 2) + '\n');
+}
+
+function row(label, value) {
+  return `  ${String(label).padEnd(22)} ${value == null ? '' : value}`;
+}
+
+function seconds(value) {
+  return value == null ? 'n/a' : `${value}s`;
+}
+
+function metaFooter(meta) {
+  if (!meta) return null;
+  const parts = [];
+  if (meta.last_indexed_ledger != null) parts.push(`indexed @ ${meta.last_indexed_ledger}`);
+  if (meta.as_of_ledger != null) parts.push(`as of ledger ${meta.as_of_ledger}`);
+  if (meta.partial_result) parts.push('partial result');
+  return parts.length ? `  (${parts.join(' | ')})` : null;
+}
+
+function parseLedger(value) {
+  if (!/^\d+$/.test(String(value))) {
+    fail(`--at-ledger must be a positive integer, got "${value}"`, 2);
+  }
+  return String(value);
+}
+
+function parseLimit(value) {
+  if (!/^\d+$/.test(String(value)) || Number(value) < 1) {
+    fail(`--limit must be a positive integer, got "${value}"`, 2);
+  }
+  return String(value);
+}
+
+async function cmdHealth(flags, config) {
+  const url = resolveApiUrl(config);
+  // /v1/health is unauthenticated, so this works before `orion init`.
+  const res = await apiGet(url, '/v1/health');
+  if (!res.ok) handleHttpError(res);
+  if (flags.json) {
+    printJson(res.json ?? res.text);
+    return;
+  }
+  const data = res.json?.data ?? {};
+  const meta = res.json?.meta ?? {};
+  const lines = [`Orion API — ${url}`];
+  lines.push(row('status', data.status ?? 'unknown'));
+  lines.push(row('last indexed ledger', meta.last_indexed_ledger ?? 'unknown'));
+  lines.push(row('data staleness', seconds(meta.data_staleness_seconds)));
+  lines.push(row('oracle staleness', seconds(meta.oracle_staleness_seconds)));
+  lines.push(row('database', data.database ?? 'unknown'));
+  lines.push(row('cache', data.cache ?? 'unknown'));
+  if (Array.isArray(data.adapters) && data.adapters.length) {
+    lines.push('  adapters');
+    for (const a of data.adapters) {
+      lines.push(`    ${String(a.adapter_id ?? '?').padEnd(18)} ${a.status ?? '?'} (synced @ ${a.last_sync_ledger ?? '?'})`);
+    }
+  }
+  process.stdout.write(lines.join('\n') + '\n');
+}
+
+async function cmdPositions(positional, flags, config) {
+  const wallet = positional[0];
+  if (!wallet) {
+    fail('positions requires a wallet address. Usage: orion positions <wallet> [--at-ledger N]', 2);
+  }
+  const key = requireKey(config);
+  const url = resolveApiUrl(config);
+  const query = {};
+  // The API's ledger-pin parameter is `as_of_ledger`. The aggregate positions
+  // endpoint does not yet back point-in-time reads and answers a pinned request
+  // with a 501 (surfaced verbatim by handleHttpError); per-protocol positions
+  // and the activities feed do honor it.
+  if (flags.atLedger != null) query.as_of_ledger = parseLedger(flags.atLedger);
+  const res = await apiGet(url, `/v1/users/${encodeURIComponent(wallet)}/positions`, { key, query });
+  if (!res.ok) handleHttpError(res);
+  if (flags.json) {
+    printJson(res.json ?? res.text);
+    return;
+  }
+  const data = res.json?.data ?? {};
+  const lines = [`Positions — ${data.address ?? wallet}`];
+  lines.push(row('total value (USD)', data.total_value_usd ?? '0'));
+  lines.push(row('aggregate health', data.aggregate_health_factor ?? 'n/a'));
+  lines.push(row('aggregate net APY', data.aggregate_net_apy ?? 'n/a'));
+  const protocols = Array.isArray(data.protocols) ? data.protocols : [];
+  if (!protocols.length) {
+    lines.push('  (no open positions)');
+  } else {
+    lines.push('  protocols');
+    for (const p of protocols) {
+      lines.push(
+        `    ${String(p.protocol_id ?? '?').padEnd(10)} deposited ${p.deposited_usd ?? '0'}  borrowed ${p.borrowed_usd ?? '0'}  HF ${p.health_factor ?? 'n/a'}`
+      );
+    }
+  }
+  const footer = metaFooter(res.json?.meta);
+  if (footer) lines.push(footer);
+  process.stdout.write(lines.join('\n') + '\n');
+}
+
+async function cmdActivities(positional, flags, config) {
+  const wallet = positional[0];
+  if (!wallet) {
+    fail('activities requires a wallet address. Usage: orion activities <wallet> [--limit N] [--at-ledger N]', 2);
+  }
+  const key = requireKey(config);
+  const url = resolveApiUrl(config);
+  const query = {};
+  if (flags.limit != null) query.limit = parseLimit(flags.limit);
+  // The activities feed honors `as_of_ledger`: it returns rows at or before the
+  // pinned ledger, which makes a pinned read reproducible.
+  if (flags.atLedger != null) query.as_of_ledger = parseLedger(flags.atLedger);
+  const res = await apiGet(url, `/v1/users/${encodeURIComponent(wallet)}/activities`, { key, query });
+  if (!res.ok) handleHttpError(res);
+  if (flags.json) {
+    printJson(res.json ?? res.text);
+    return;
+  }
+  const data = res.json?.data ?? {};
+  const rows = Array.isArray(data.activities) ? data.activities : [];
+  const lines = [`Activities — ${data.address ?? wallet}  (${rows.length} row${rows.length === 1 ? '' : 's'})`];
+  if (!rows.length) {
+    lines.push('  (no activity)');
+  } else {
+    lines.push(`  ${'ledger'.padEnd(10)} ${'type'.padEnd(20)} ${'usd'.padStart(12)}  ${'asset'.padEnd(8)} tx`);
+    for (const r of rows) {
+      const ledger = String(r.ledger ?? '').padEnd(10);
+      const type = String(r.activity_type ?? '').padEnd(20);
+      const usd = String(r.usd_value ?? '—').padStart(12);
+      const asset = String(r.asset_symbol ?? '—').padEnd(8);
+      const tx = r.tx_hash ? String(r.tx_hash).slice(0, 12) + '…' : '—';
+      lines.push(`  ${ledger} ${type} ${usd}  ${asset} ${tx}`);
+    }
+  }
+  if (data.next_cursor) lines.push(`  next_cursor: ${data.next_cursor}`);
+  const footer = metaFooter(res.json?.meta);
+  if (footer) lines.push(footer);
+  process.stdout.write(lines.join('\n') + '\n');
+}
+
+async function cmdProtocols(flags, config) {
+  const key = requireKey(config);
+  const url = resolveApiUrl(config);
+  const res = await apiGet(url, '/v1/protocols', { key });
+  if (!res.ok) handleHttpError(res);
+  if (flags.json) {
+    printJson(res.json ?? res.text);
+    return;
+  }
+  const data = res.json?.data ?? {};
+  const protocols = Array.isArray(data.protocols) ? data.protocols : [];
+  const lines = [`Protocols (${protocols.length})`];
+  for (const p of protocols) {
+    const feed = p.has_activity_feed ? 'activity feed' : 'no feed';
+    lines.push(`  ${String(p.protocol_id ?? '?').padEnd(10)} ${String(p.display_name ?? '').padEnd(18)} ${p.status ?? ''}  ${feed}`);
+  }
+  const footer = metaFooter(res.json?.meta);
+  if (footer) lines.push(footer);
+  process.stdout.write(lines.join('\n') + '\n');
+}
+
+// A line reader that works for both an interactive terminal and piped input.
+// Node's readline drops a pending `question` callback when piped stdin reaches
+// EOF, so instead we queue `line` events and hand them out one request at a
+// time, resolving to null once the stream closes. `hidden` mutes readline's
+// echo so a pasted key never lands on the terminal or in scrollback.
+function createPrompter(rl) {
+  const queue = [];
+  const waiters = [];
+  let closed = false;
+  rl.on('line', (line) => {
+    const waiter = waiters.shift();
+    if (waiter) waiter(line);
+    else queue.push(line);
+  });
+  rl.on('close', () => {
+    closed = true;
+    let waiter;
+    while ((waiter = waiters.shift())) waiter(null);
+  });
+  const readLine = () => {
+    if (queue.length) return Promise.resolve(queue.shift());
+    if (closed) return Promise.resolve(null);
+    return new Promise((resolve) => waiters.push(resolve));
+  };
+  return {
+    async ask(promptText, { hidden = false } = {}) {
+      let priorWriter;
+      if (hidden) {
+        priorWriter = rl._writeToOutput;
+        rl._writeToOutput = () => {};
+      }
+      process.stdout.write(promptText);
+      const line = await readLine();
+      if (hidden) {
+        rl._writeToOutput = priorWriter;
+        process.stdout.write('\n');
+      }
+      return line == null ? '' : line.trim();
+    },
+  };
+}
+
+async function cmdInit() {
+  const current = readConfig();
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const prompter = createPrompter(rl);
+
+  process.stdout.write('Orion CLI setup\n\n');
+  const defaultUrl = (process.env.ORION_API_URL || current.apiUrl || DEFAULT_API_URL).replace(/\/+$/, '');
+  const url = ((await prompter.ask(`API URL [${defaultUrl}]: `)) || defaultUrl).replace(/\/+$/, '');
+  const key = await prompter.ask('API key (input hidden): ', { hidden: true });
+  rl.close();
+
+  if (!key) fail('no API key entered; nothing written.', 2);
+
+  process.stdout.write(`\nChecking ${url} …\n`);
+  const health = await apiGet(url, '/v1/health');
+  if (!health.ok) {
+    fail(`could not reach a healthy Orion API at ${url} (health returned ${health.status}). Nothing written.`);
+  }
+  process.stdout.write(`  health: ${health.json?.data?.status ?? 'unknown'}\n`);
+
+  // Validate the key against an authed endpoint so a bad key is rejected now,
+  // not on the first real command.
+  const check = await apiGet(url, '/v1/protocols', { key });
+  if (check.status === 401) {
+    fail('that API key was rejected (401). Check the key and run `orion init` again. Nothing written.');
+  }
+  if (!check.ok) {
+    const excerpt = (check.text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    fail(`key check failed (${check.status})${excerpt ? ': ' + excerpt : ''}. Nothing written.`);
+  }
+  process.stdout.write('  key:    accepted\n');
+
+  const dir = configDir();
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = configPath();
+  fs.writeFileSync(file, JSON.stringify({ apiUrl: url, apiKey: key }, null, 2) + '\n', { mode: 0o600 });
+  fs.chmodSync(file, 0o600); // enforce 600 regardless of umask
+  process.stdout.write(`\nSaved ${file} (mode 600).\nTry: orion health\n`);
+}
+
+const USAGE = `orion — lightweight CLI for the Orion API
+
+Usage:
+  orion init                                             interactive first-run setup
+  orion health                                           service health, last indexed ledger, lag
+  orion positions <wallet> [--at-ledger N]               authed portfolio positions
+  orion activities <wallet> [--limit N] [--at-ledger N]  authed activity feed
+  orion protocols                                        supported protocol registry
+
+Flags:
+  --json          print the raw JSON response
+  --at-ledger N   pin the read to ledger N (API parameter: as_of_ledger)
+  --limit N       cap activity rows (server default 50, max 100)
+  -h, --help      show this help
+  -v, --version   print the version
+
+Config (precedence: env > config file > error):
+  ORION_API_URL   base URL (default ${DEFAULT_API_URL})
+  ORION_API_KEY   API key, sent as the ${TOKEN_HEADER} header
+  config file     ~/.config/orion/config.json (written by \`orion init\`)
+`;
+
+function parseArgs(argv) {
+  const flags = {};
+  const positional = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--json') flags.json = true;
+    else if (a === '-h' || a === '--help') flags.help = true;
+    else if (a === '-v' || a === '--version') flags.version = true;
+    else if (a === '--limit') flags.limit = argv[++i];
+    else if (a.startsWith('--limit=')) flags.limit = a.slice('--limit='.length);
+    else if (a === '--at-ledger') flags.atLedger = argv[++i];
+    else if (a.startsWith('--at-ledger=')) flags.atLedger = a.slice('--at-ledger='.length);
+    else if (a.startsWith('-')) fail(`unknown flag: ${a}`, 2);
+    else positional.push(a);
+  }
+  return { positional, flags };
+}
+
+async function main() {
+  const { positional, flags } = parseArgs(process.argv.slice(2));
+  const command = positional.shift();
+
+  if (flags.version) {
+    process.stdout.write(pkg.version + '\n');
+    return;
+  }
+  if (!command || flags.help) {
+    process.stdout.write(USAGE);
+    return;
+  }
+
+  const config = readConfig();
+  switch (command) {
+    case 'init':
+      await cmdInit();
+      break;
+    case 'health':
+      await cmdHealth(flags, config);
+      break;
+    case 'positions':
+      await cmdPositions(positional, flags, config);
+      break;
+    case 'activities':
+      await cmdActivities(positional, flags, config);
+      break;
+    case 'protocols':
+      await cmdProtocols(flags, config);
+      break;
+    default:
+      fail(`unknown command: ${command}\n\n${USAGE}`, 2);
+  }
+}
+
+main().catch((err) => fail(err && err.message ? err.message : String(err)));
