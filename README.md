@@ -1,4 +1,4 @@
-# orion-cli
+# orioncli
 
 A small command-line client for the [Orion API](https://mainnet.g.orionhq.run) —
 Stellar/Soroban lending data (positions, activity, protocols) served from Lightgate's
@@ -17,17 +17,17 @@ Orion requests you ask for.
 
 ```sh
 # 1. one-time setup — prompts for your key, validates it live, saves it 0600
-npx github:lightgatehq/orion-cli init
+npx github:lightgatehq/orioncli init
 
 # 2. use it
-npx github:lightgatehq/orion-cli health
-npx github:lightgatehq/orion-cli positions <wallet>
+npx github:lightgatehq/orioncli health
+npx github:lightgatehq/orioncli positions <wallet>
 ```
 
 If you would rather not store a key on disk, skip `init` and pass the key per call:
 
 ```sh
-ORION_API_KEY=sk-orion-… npx github:lightgatehq/orion-cli protocols
+ORION_API_KEY=sk-orion-… npx github:lightgatehq/orioncli protocols
 ```
 
 ## Install
@@ -35,25 +35,30 @@ ORION_API_KEY=sk-orion-… npx github:lightgatehq/orion-cli protocols
 There is no npm-registry publish. Install and run straight from GitHub:
 
 ```sh
-npx github:lightgatehq/orion-cli health
+npx github:lightgatehq/orioncli health
 ```
 
 or clone and link:
 
 ```sh
-git clone https://github.com/lightgatehq/orion-cli
-cd orion-cli && npm link      # puts `orion` on your PATH
+git clone https://github.com/lightgatehq/orioncli
+cd orioncli && npm link      # puts `orion` and `orioncli` on your PATH
 orion health
 ```
 
-### Why `npx github:…` and not `npx orion`
+### Install names: `orion` and `orioncli`
 
-The package name is `orion-cli`, but it is installed from the Git repo
-(`github:lightgatehq/orion-cli`), so the npm-registry name is never resolved and
-registry collisions are irrelevant. The bare names are already taken by unrelated
-projects — `orion` on npm is an Eclipse Foundation server, `orion-cli` is a Meteor
-scaffold — which is exactly why I install by Git coordinates instead of publishing
-under a contested name.
+The package is named `orioncli`, and its `bin` maps **both** `orion` and
+`orioncli` to the same script. A global install — `npm link`, or a registry
+install once published — puts both commands on your PATH, so `orion health` and
+`orioncli health` are identical.
+
+Today it installs from the Git repo (`github:lightgatehq/orioncli`), so no
+registry name is resolved. The bare `orioncli` name is free on npm; publishing it
+is an owner step (see [PUBLISH.md](PUBLISH.md)) and would additionally enable
+`npx orioncli health` without the `github:` prefix. The short name `orion` on the
+registry is an unrelated Eclipse Foundation package — which is why the npm handle
+is `orioncli`, not `orion`.
 
 ## Configuration
 

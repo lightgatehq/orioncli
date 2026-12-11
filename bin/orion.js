@@ -65,7 +65,7 @@ async function apiGet(baseUrl, pathname, { key, query } = {}) {
       if (value != null) target.searchParams.set(name, value);
     }
   }
-  const headers = { accept: 'application/json', 'user-agent': `orion-cli/${pkg.version}` };
+  const headers = { accept: 'application/json', 'user-agent': `orioncli/${pkg.version}` };
   if (key) headers[TOKEN_HEADER] = key;
 
   let res;
