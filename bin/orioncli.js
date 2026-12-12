@@ -226,7 +226,7 @@ async function cmdActivities(positional, flags, config) {
       const type = String(r.activity_type ?? '').padEnd(20);
       const usd = String(r.usd_value ?? '—').padStart(12);
       const asset = String(r.asset_symbol ?? '—').padEnd(8);
-      const tx = r.tx_hash ? String(r.tx_hash).slice(0, 12) + '…' : '—';
+      const tx = r.tx_hash ? String(r.tx_hash) : '—';
       lines.push(`  ${ledger} ${type} ${usd}  ${asset} ${tx}`);
     }
   }

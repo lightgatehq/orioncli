@@ -57,6 +57,10 @@ test('activities renders rows and plumbs --limit into the query', async () => {
     });
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /\(3 rows\)/);
+    // tx hashes are printed in full so they can be copied straight from the table
+    for (const a of fx.activities.data.activities) {
+      assert.ok(r.stdout.includes(a.tx_hash), `full tx hash ${a.tx_hash} in output`);
+    }
     const last = mock.requests.at(-1);
     assert.equal(last.path, `/v1/users/${W}/activities`);
     assert.equal(last.query.limit, '3');

@@ -1,6 +1,6 @@
 {
   "name": "orioncli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Lightweight, dependency-free CLI for the Orion API: health, positions, activities, protocols.",
   "license": "MIT",
   "author": "Lightgate",
