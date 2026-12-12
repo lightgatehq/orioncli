@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fx = require('./fixtures');
 
-const CLI = path.join(__dirname, '..', 'bin', 'orion.js');
+const CLI = path.join(__dirname, '..', 'bin', 'orioncli.js');
 const GOOD_TOKEN = 'sk-orion-testtoken-abcdef0123456789';
 
 // A local Orion API stand-in. Routes mirror the real service; every request is
