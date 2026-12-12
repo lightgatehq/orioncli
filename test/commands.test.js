@@ -113,7 +113,7 @@ test('a 401 renders the key-rejected guidance', async () => {
   try {
     const r = await runCli(['protocols'], { env: { ORION_API_URL: mock.url, ORION_API_KEY: 'wrong-key' } });
     assert.equal(r.code, 1);
-    assert.match(r.stderr, /API key rejected \(401\)\. Set a valid ORION_API_KEY or run `orion init`\./);
+    assert.match(r.stderr, /API key rejected \(401\)\. Set a valid ORION_API_KEY or run `orioncli init`\./);
   } finally {
     await mock.close();
   }

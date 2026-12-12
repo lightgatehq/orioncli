@@ -1,6 +1,6 @@
 {
   "name": "orioncli",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Lightweight, dependency-free CLI for the Orion API: health, positions, activities, protocols.",
   "license": "MIT",
   "author": "Lightgate",
@@ -24,8 +24,7 @@
     "cli"
   ],
   "bin": {
-    "orion": "bin/orion.js",
-    "orioncli": "bin/orion.js"
+    "orioncli": "bin/orioncli.js"
   },
   "engines": {
     "node": ">=18"

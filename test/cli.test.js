@@ -12,14 +12,14 @@ test('--version prints the package version', async () => {
   const r = await runCli(['--version']);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout.trim(), pkg.version);
-  assert.equal(pkg.version, '0.1.1');
+  assert.equal(pkg.version, '0.2.0');
 });
 
 test('no command prints usage', async () => {
   const r = await runCli([]);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /Usage:/);
-  assert.match(r.stdout, /orion init/);
+  assert.match(r.stdout, /orioncli init/);
 });
 
 test('--help prints usage', async () => {
