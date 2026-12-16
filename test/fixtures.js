@@ -63,9 +63,51 @@ module.exports = {
     meta: { last_indexed_ledger: 65947245 },
   },
 
+  // Shape of GET /v1/protocols/{id}/contracts. Synthetic addresses and hashes;
+  // the second entry has no recorded provenance, which the API serves as null.
+  contracts: {
+    data: {
+      protocol_id: 'blend',
+      limit: 100,
+      offset: 0,
+      contracts: [
+        {
+          address: 'CBLENDPOOLAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          contract_type: 'pool',
+          name: 'Blend USDC Pool',
+          version: 'v2',
+          status: 'active',
+          wasm_hash: 'a41fc53d00000000000000000000000000000000000000000000000000c0ffee',
+          factory: 'CBLENDFACTORYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF',
+          deployment_ledger: 52011907,
+          deployment_time: '2025-04-24T09:41:37Z',
+          discovered_at_ledger: 52011907,
+          last_write_ledger: 65947183,
+          position_types: ['supply', 'collateral', 'liability', 'backstop'],
+        },
+        {
+          address: 'CBLENDPOOLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+          contract_type: 'pool',
+          name: 'Blend XLM Pool',
+          version: 'v2',
+          status: 'on_ice',
+          wasm_hash: null,
+          factory: null,
+          deployment_ledger: null,
+          deployment_time: null,
+          discovered_at_ledger: null,
+          last_write_ledger: null,
+          position_types: ['supply', 'collateral', 'liability', 'backstop'],
+        },
+      ],
+    },
+    meta: { last_indexed_ledger: 65947183 },
+  },
+
   // Verbatim server error bodies. Kept as strings so the CLI's excerpt-based
   // passthrough is exercised exactly as it is against the live API.
   positions501: '{"error":{"code":"not_implemented","message":"as_of_ledger is not supported for aggregate positions yet; position_summaries are current-state only"}}',
   rateLimited: '{"code":"rate_limited","message":"Rate limit exceeded. Retry in 25 seconds, or contact partnerships@lightgate.xyz to raise the quota."}',
   unauthorized: { error: { code: 'unauthorized', message: 'invalid or missing token' } },
+  unknownProtocol: '{"error":{"code":"not_found","message":"protocol \'uniswap\' is not a recognised Orion protocol"}}',
 };

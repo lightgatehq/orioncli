@@ -136,3 +136,61 @@ test('a 429 passes the server rate-limit message through', async () => {
     await mock.close();
   }
 });
+
+test('contracts renders the catalogue with shortened provenance and plumbs --limit', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['contracts', 'blend', '--limit', '25'], {
+      env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN },
+    });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /Contracts — blend\s+\(2 contracts\)/);
+    const [withProvenance, withoutProvenance] = fx.contracts.data.contracts;
+    // addresses are printed in full so they can be copied from the table
+    assert.ok(r.stdout.includes(withProvenance.address));
+    assert.ok(r.stdout.includes(withoutProvenance.address));
+    assert.ok(r.stdout.includes('a41fc5…ffee'), 'wasm hash shortened');
+    assert.ok(r.stdout.includes('CBLEND…AAAF'), 'factory shortened');
+    assert.ok(r.stdout.includes('52011907'));
+    assert.ok(r.stdout.includes('2025-04-24T09:41:37Z'));
+    // missing provenance renders as a dash, never a made-up value
+    const bare = r.stdout.split('\n').find((l) => l.includes(withoutProvenance.address));
+    assert.match(bare, /pool\s+—\s+—\s+—\s+—\s+—\s*$/);
+    const last = mock.requests.at(-1);
+    assert.equal(last.path, '/v1/protocols/blend/contracts');
+    assert.equal(last.token, GOOD_TOKEN);
+    assert.equal(last.query.limit, '25');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('contracts --json emits the raw response with nulls intact', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['contracts', 'blend', '--json'], {
+      env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN },
+    });
+    assert.equal(r.code, 0, r.stderr);
+    const parsed = JSON.parse(r.stdout);
+    assert.deepEqual(parsed, fx.contracts);
+    assert.equal(parsed.data.contracts[1].factory, null);
+    assert.equal(mock.requests.at(-1).query.limit, undefined, 'no limit unless asked');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('contracts surfaces an unknown protocol 404 verbatim', async () => {
+  const mock = await startMock();
+  try {
+    const r = await runCli(['contracts', 'uniswap'], {
+      env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN },
+    });
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /request failed \(404\)/);
+    assert.match(r.stderr, /not a recognised Orion protocol/);
+  } finally {
+    await mock.close();
+  }
+});
