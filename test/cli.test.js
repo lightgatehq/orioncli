@@ -63,3 +63,17 @@ test('positions without a wallet exits 2 with usage', async () => {
   assert.equal(r.code, 2);
   assert.match(r.stderr, /positions requires a wallet address/);
 });
+
+test('contracts without a protocol exits 2 with usage', async () => {
+  const r = await runCli(['contracts'], {
+    env: { ORION_API_KEY: 'k', ORION_API_URL: 'http://127.0.0.1:1' },
+  });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /contracts requires a protocol id/);
+});
+
+test('usage lists the contracts command', async () => {
+  const r = await runCli(['--help']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /orioncli contracts <protocol> \[--limit N\]/);
+});

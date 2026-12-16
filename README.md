@@ -25,7 +25,7 @@ orioncli health
 
 ## Set up your API key
 
-Data commands (positions, activities, protocols) need an API key. Get one from the Lightgate team, then run:
+Data commands (positions, activities, protocols, contracts) need an API key. Get one from the Lightgate team, then run:
 
 ```
 orioncli init
@@ -46,6 +46,7 @@ ORION_API_KEY=sk-orion-… orioncli protocols
 | `orioncli health` | API status and the last indexed ledger (no key needed) |
 | `orioncli init` | interactive API-key setup |
 | `orioncli protocols` | the protocols Orion tracks |
+| `orioncli contracts <protocol> [--limit N]` | a protocol's catalogued contracts with deployment provenance: type, wasm hash, factory, deployment ledger/time, discovery ledger (default 100 rows, max 1000) |
 | `orioncli positions <wallet>` | a wallet's DeFi positions across protocols |
 | `orioncli activities <wallet> [--limit N]` | a wallet's activity feed (default 50 rows, max 100) |
 

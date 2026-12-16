@@ -45,6 +45,13 @@ function startMock(opts = {}) {
       return authed ? json(200, fx.protocols) : json(401, fx.unauthorized);
     }
 
+    const contractsRoute = /^\/v1\/protocols\/([^/]+)\/contracts$/.exec(u.pathname);
+    if (contractsRoute) {
+      if (!authed) return json(401, fx.unauthorized);
+      if (contractsRoute[1] !== 'blend') return json(404, fx.unknownProtocol);
+      return json(200, fx.contracts);
+    }
+
     if (/^\/v1\/users\/[^/]+\/positions$/.test(u.pathname)) {
       if (!authed) return json(401, fx.unauthorized);
       if (u.searchParams.has('as_of_ledger')) return json(501, fx.positions501);

@@ -257,6 +257,58 @@ async function cmdProtocols(flags, config) {
   process.stdout.write(lines.join('\n') + '\n');
 }
 
+// Shorten a long identifier (wasm hash, contract id) for a table cell while
+// keeping both ends recognisable. Missing values render as an em dash; they
+// are never filled in.
+function shortId(value, head = 6, tail = 4) {
+  if (value == null || value === '') return '—';
+  const s = String(value);
+  return s.length > head + tail + 1 ? `${s.slice(0, head)}…${s.slice(-tail)}` : s;
+}
+
+async function cmdContracts(positional, flags, config) {
+  const protocol = positional[0];
+  if (!protocol) {
+    fail('contracts requires a protocol id. Usage: orioncli contracts <protocol> [--limit N]', 2);
+  }
+  const key = requireKey(config);
+  const url = resolveApiUrl(config);
+  const query = {};
+  if (flags.limit != null) query.limit = parseLimit(flags.limit);
+  const res = await apiGet(url, `/v1/protocols/${encodeURIComponent(protocol)}/contracts`, { key, query });
+  if (!res.ok) handleHttpError(res);
+  if (flags.json) {
+    printJson(res.json ?? res.text);
+    return;
+  }
+  const data = res.json?.data ?? {};
+  const rows = Array.isArray(data.contracts) ? data.contracts : [];
+  const lines = [`Contracts — ${data.protocol_id ?? protocol}  (${rows.length} contract${rows.length === 1 ? '' : 's'})`];
+  if (!rows.length) {
+    lines.push('  (no catalogued contracts)');
+  } else {
+    lines.push(
+      `  ${'address'.padEnd(56)} ${'type'.padEnd(8)} ${'wasm_hash'.padEnd(11)} ${'factory'.padEnd(11)} ${'deploy ledger'.padEnd(13)} ${'deploy time'.padEnd(20)} discovered`
+    );
+    for (const c of rows) {
+      const address = String(c.address ?? '').padEnd(56);
+      const type = String(c.contract_type ?? '—').padEnd(8);
+      const wasm = shortId(c.wasm_hash).padEnd(11);
+      const factory = shortId(c.factory).padEnd(11);
+      const deployLedger = String(c.deployment_ledger ?? '—').padEnd(13);
+      const deployTime = String(c.deployment_time ?? '—').padEnd(20);
+      const discovered = String(c.discovered_at_ledger ?? '—');
+      lines.push(`  ${address} ${type} ${wasm} ${factory} ${deployLedger} ${deployTime} ${discovered}`);
+    }
+  }
+  if (data.limit != null && rows.length >= data.limit) {
+    lines.push(`  (first ${data.limit} shown; raise --limit, max 1000, for more)`);
+  }
+  const footer = metaFooter(res.json?.meta);
+  if (footer) lines.push(footer);
+  process.stdout.write(lines.join('\n') + '\n');
+}
+
 // A line reader that works for both an interactive terminal and piped input.
 // Node's readline drops a pending `question` callback when piped stdin reaches
 // EOF, so instead we queue `line` events and hand them out one request at a
@@ -347,11 +399,13 @@ Usage:
   orioncli positions <wallet> [--at-ledger N]               authed portfolio positions
   orioncli activities <wallet> [--limit N] [--at-ledger N]  authed activity feed
   orioncli protocols                                        supported protocol registry
+  orioncli contracts <protocol> [--limit N]                 authed contract catalogue with deployment provenance
 
 Flags:
   --json          print the raw JSON response
   --at-ledger N   pin the read to ledger N (API parameter: as_of_ledger)
-  --limit N       cap activity rows (server default 50, max 100)
+  --limit N       cap rows: activities (server default 50, max 100),
+                  contracts (server default 100, max 1000)
   -h, --help      show this help
   -v, --version   print the version
 
@@ -408,6 +462,9 @@ async function main() {
       break;
     case 'protocols':
       await cmdProtocols(flags, config);
+      break;
+    case 'contracts':
+      await cmdContracts(positional, flags, config);
       break;
     default:
       fail(`unknown command: ${command}\n\n${USAGE}`, 2);
