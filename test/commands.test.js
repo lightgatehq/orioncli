@@ -97,6 +97,31 @@ test('positions renders the aggregate view', async () => {
   }
 });
 
+test('positions prints n/a for a value the API could not calculate', async () => {
+  const body = {
+    data: {
+      address: W,
+      total_value_usd: null,
+      protocols: [
+        { protocol_id: 'blend', deposited_usd: null, borrowed_usd: null },
+        { protocol_id: 'soroswap', deposited_usd: '12.5', borrowed_usd: '0' },
+      ],
+    },
+  };
+  const mock = await startMock({ override: () => ({ status: 200, body }) });
+  try {
+    const r = await runCli(['positions', W], {
+      env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN },
+    });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /total value \(USD\)\s+n\/a/);
+    assert.match(r.stdout, /blend\s+deposited n\/a  borrowed n\/a/);
+    assert.match(r.stdout, /soroswap\s+deposited 12\.5  borrowed 0 /);
+  } finally {
+    await mock.close();
+  }
+});
+
 test('positions --at-ledger surfaces the server 501 verbatim', async () => {
   const mock = await startMock();
   try {

@@ -177,7 +177,7 @@ async function cmdPositions(positional, flags, config) {
   }
   const data = res.json?.data ?? {};
   const lines = [`Positions — ${data.address ?? wallet}`];
-  lines.push(row('total value (USD)', data.total_value_usd ?? '0'));
+  lines.push(row('total value (USD)', data.total_value_usd ?? 'n/a'));
   lines.push(row('aggregate health', data.aggregate_health_factor ?? 'n/a'));
   lines.push(row('aggregate net APY', data.aggregate_net_apy ?? 'n/a'));
   const protocols = Array.isArray(data.protocols) ? data.protocols : [];
@@ -187,7 +187,7 @@ async function cmdPositions(positional, flags, config) {
     lines.push('  protocols');
     for (const p of protocols) {
       lines.push(
-        `    ${String(p.protocol_id ?? '?').padEnd(10)} deposited ${p.deposited_usd ?? '0'}  borrowed ${p.borrowed_usd ?? '0'}  HF ${p.health_factor ?? 'n/a'}`
+        `    ${String(p.protocol_id ?? '?').padEnd(10)} deposited ${p.deposited_usd ?? 'n/a'}  borrowed ${p.borrowed_usd ?? 'n/a'}  HF ${p.health_factor ?? 'n/a'}`
       );
     }
   }
