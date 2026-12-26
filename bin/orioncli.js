@@ -185,9 +185,11 @@ async function cmdPositions(positional, flags, config) {
     lines.push('  (no open positions)');
   } else {
     lines.push('  protocols');
+    const note = (text) => (text ? ` (${text})` : '');
     for (const p of protocols) {
+      const pool = p.health_factor_pool && `pool ${p.health_factor_pool}`;
       lines.push(
-        `    ${String(p.protocol_id ?? '?').padEnd(10)} deposited ${p.deposited_usd ?? 'n/a'}  borrowed ${p.borrowed_usd ?? 'n/a'}  HF ${p.health_factor ?? 'n/a'}`
+        `    ${String(p.protocol_id ?? '?').padEnd(10)} deposited ${p.deposited_usd ?? 'n/a'}  borrowed ${p.borrowed_usd ?? 'n/a'}${note(p.totals_unavailable_reason)}  HF ${p.health_factor ?? 'n/a'}${note(p.health_factor_unavailable_reason ?? pool)}`
       );
     }
   }

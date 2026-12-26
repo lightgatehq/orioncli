@@ -122,6 +122,37 @@ test('positions prints n/a for a value the API could not calculate', async () =>
   }
 });
 
+test('positions names the pool of a health factor and the reason for a withheld value', async () => {
+  const pool = 'CPOOL';
+  const protocols = [
+    { protocol_id: 'blend', deposited_usd: '10', borrowed_usd: '5', health_factor: '1.0014', health_factor_pool: pool },
+    {
+      protocol_id: 'other',
+      deposited_usd: null,
+      borrowed_usd: null,
+      totals_unavailable_reason: 'backstop_value_unavailable',
+      health_factor: null,
+      health_factor_unavailable_reason: 'oracle_price_unavailable',
+    },
+    { protocol_id: 'soroswap', deposited_usd: '12.5', borrowed_usd: '0' },
+  ];
+  const mock = await startMock({ override: () => ({ status: 200, body: { data: { address: W, protocols } } }) });
+  try {
+    const r = await runCli(['positions', W], {
+      env: { ORION_API_URL: mock.url, ORION_API_KEY: GOOD_TOKEN },
+    });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, /blend .* HF 1\.0014 \(pool CPOOL\)\n/);
+    assert.match(
+      r.stdout,
+      /other\s+deposited n\/a  borrowed n\/a \(backstop_value_unavailable\)  HF n\/a \(oracle_price_unavailable\)\n/
+    );
+    assert.match(r.stdout, /soroswap\s+deposited 12\.5  borrowed 0  HF n\/a\n/);
+  } finally {
+    await mock.close();
+  }
+});
+
 test('positions --at-ledger surfaces the server 501 verbatim', async () => {
   const mock = await startMock();
   try {
