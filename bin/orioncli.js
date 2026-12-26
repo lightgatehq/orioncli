@@ -311,6 +311,94 @@ async function cmdContracts(positional, flags, config) {
   process.stdout.write(lines.join('\n') + '\n');
 }
 
+const SUSHI_USAGE = 'Usage: orioncli sushi positions <wallet> [--at-ledger N] | orioncli sushi pools';
+
+// Raw integer amounts are scaled as text, because they exceed what a JS number
+// holds. Without known decimals the raw integer is printed and marked as such.
+function units(raw, decimals) {
+  if (raw == null) return 'n/a';
+  if (decimals == null) return raw === '0' ? '0' : `${raw} raw`;
+  const digits = String(raw).padStart(decimals + 1, '0');
+  const split = digits.length - decimals;
+  const fraction = digits.slice(split).replace(/0+$/, '');
+  return digits.slice(0, split) + (fraction ? `.${fraction}` : '');
+}
+
+// Anyone can issue a token with a well-known symbol, so the contract is what
+// identifies it here. The symbol only follows as reported.
+function reportedSymbol(token) {
+  return token.symbol && token.symbol !== token.asset_address ? `  (reported symbol: ${token.symbol})` : '';
+}
+
+function feePercent(fee) {
+  return fee == null ? 'fee n/a' : `fee ${fee / 10000}%`;
+}
+
+function count(rows, noun) {
+  return `(${rows.length} ${noun}${rows.length === 1 ? '' : 's'})`;
+}
+
+function sushiPositionLines(p) {
+  const range = p.in_range == null ? 'range status unknown' : p.in_range ? 'in range' : 'out of range';
+  const lines = [
+    `  ${p.token_id != null ? `#${p.token_id}` : p.position_id}  ${range}  ${feePercent(p.fee)}  ticks ${p.tick_lower ?? '?'} to ${p.tick_upper ?? '?'}, pool at ${p.pool_tick ?? '?'}`,
+    `    pool ${p.pool_address}`,
+  ];
+  for (const t of p.tokens ?? []) {
+    lines.push(
+      `    ${t.asset_address}  ${units(t.amount, t.decimals)}  credited ${units(t.credited_uncollected, t.decimals)}${reportedSymbol(t)}`
+    );
+  }
+  if (p.amount_unavailable_reason) lines.push(`    amounts unavailable: ${p.amount_unavailable_reason}`);
+  lines.push(`    price at ledger ${p.price_ledger ?? 'n/a'}, credited at ledger ${p.snapshot_ledger ?? 'n/a'}`);
+  return lines;
+}
+
+async function cmdSushi(positional, flags, config) {
+  const [what, wallet] = positional;
+  if (what !== 'pools' && !(what === 'positions' && wallet)) fail(SUSHI_USAGE, 2);
+  const query = {};
+  if (flags.atLedger != null) {
+    if (what === 'pools') fail('sushi pools is latest-only; --at-ledger is not supported', 2);
+    query.as_of_ledger = parseLedger(flags.atLedger);
+  }
+  const key = requireKey(config);
+  const url = resolveApiUrl(config);
+  const pathname =
+    what === 'pools' ? '/v1/protocols/sushi/pools' : `/v1/users/${encodeURIComponent(wallet)}/positions/sushi`;
+  const res = await apiGet(url, pathname, { key, query });
+  if (res.status === 404) fail(`SushiSwap is not available on this Orion API yet (${url}).`);
+  if (!res.ok) handleHttpError(res);
+  if (flags.json) {
+    printJson(res.json ?? res.text);
+    return;
+  }
+  const data = res.json?.data ?? {};
+  const lines = [];
+  if (what === 'pools') {
+    const pools = Array.isArray(data.pools) ? data.pools : [];
+    lines.push(`SushiSwap pools  ${count(pools, 'pool')}`);
+    for (const p of pools) {
+      lines.push(`  ${p.pool_address}  ${feePercent(p.fee)}  tick ${p.tick ?? 'n/a'}  ledger ${p.snapshot_ledger ?? 'n/a'}`);
+      for (const t of p.tokens ?? []) {
+        lines.push(`    ${t.asset_address}  ${units(t.balance, t.decimals)}${reportedSymbol(t)}`);
+      }
+    }
+  } else {
+    const positions = Array.isArray(data.positions) ? data.positions : [];
+    lines.push(`SushiSwap positions — ${data.address ?? wallet}  ${count(positions, 'open position')}`);
+    if (!positions.length) lines.push('  (no open positions)');
+    for (const p of positions) lines.push(...sushiPositionLines(p));
+    if (positions.length) {
+      lines.push('  "credited" is what the pool last credited and is still uncollected, not all fees owed');
+    }
+  }
+  lines.push('  (no USD values for SushiSwap yet)');
+  const footer = metaFooter(res.json?.meta);
+  if (footer) lines.push(footer);
+  process.stdout.write(lines.join('\n') + '\n');
+}
+
 // A line reader that works for both an interactive terminal and piped input.
 // Node's readline drops a pending `question` callback when piped stdin reaches
 // EOF, so instead we queue `line` events and hand them out one request at a
@@ -402,6 +490,8 @@ Usage:
   orioncli activities <wallet> [--limit N] [--at-ledger N]  authed activity feed
   orioncli protocols                                        supported protocol registry
   orioncli contracts <protocol> [--limit N]                 authed contract catalogue with deployment provenance
+  orioncli sushi positions <wallet> [--at-ledger N]         open SushiSwap V3 positions with token amounts
+  orioncli sushi pools                                      SushiSwap V3 pools with token balances
 
 Flags:
   --json          print the raw JSON response
@@ -467,6 +557,9 @@ async function main() {
       break;
     case 'contracts':
       await cmdContracts(positional, flags, config);
+      break;
+    case 'sushi':
+      await cmdSushi(positional, flags, config);
       break;
     default:
       fail(`unknown command: ${command}\n\n${USAGE}`, 2);
