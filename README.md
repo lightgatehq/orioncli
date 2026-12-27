@@ -9,7 +9,7 @@ Zero dependencies. One file. Node 18+.
 No install, no API key — the health check is public:
 
 ```
-npx github:lightgatehq/orioncli health
+npx @lightgatehq/orioncli health
 ```
 
 If that prints a live ledger number, you're talking to mainnet.
@@ -19,7 +19,7 @@ If that prints a live ledger number, you're talking to mainnet.
 Run it ad hoc with `npx` (as above), or install globally:
 
 ```
-npm install -g github:lightgatehq/orioncli
+npm install -g @lightgatehq/orioncli
 orioncli health
 ```
 
@@ -72,7 +72,7 @@ Run it today or next month: same ledger, same rows. `--at-ledger N` maps to the 
 
 - **`401`** — your key is wrong, expired, or missing. Run `orioncli init` again or check `ORION_API_KEY`.
 - **`429`** — you're sending requests faster than your key's rate limit allows. Back off and retry.
-- **`command not found: orioncli`** — you ran the `npx github:…` form once and expected a global command. Install with `npm install -g` for that.
+- **`command not found: orioncli`** — you ran the `npx` form once and expected a global command. Install with `npm install -g` for that.
 
 ## License
 
