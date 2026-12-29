@@ -177,7 +177,7 @@ async function cmdPositions(positional, flags, config) {
   }
   const data = res.json?.data ?? {};
   const lines = [`Positions — ${data.address ?? wallet}`];
-  lines.push(row('total value (USD)', data.total_value_usd ?? '0'));
+  lines.push(row('total value (USD)', data.total_value_usd ?? 'n/a'));
   lines.push(row('aggregate health', data.aggregate_health_factor ?? 'n/a'));
   lines.push(row('aggregate net APY', data.aggregate_net_apy ?? 'n/a'));
   const protocols = Array.isArray(data.protocols) ? data.protocols : [];
@@ -185,9 +185,11 @@ async function cmdPositions(positional, flags, config) {
     lines.push('  (no open positions)');
   } else {
     lines.push('  protocols');
+    const note = (text) => (text ? ` (${text})` : '');
     for (const p of protocols) {
+      const pool = p.health_factor_pool && `pool ${p.health_factor_pool}`;
       lines.push(
-        `    ${String(p.protocol_id ?? '?').padEnd(10)} deposited ${p.deposited_usd ?? '0'}  borrowed ${p.borrowed_usd ?? '0'}  HF ${p.health_factor ?? 'n/a'}`
+        `    ${String(p.protocol_id ?? '?').padEnd(10)} deposited ${p.deposited_usd ?? 'n/a'}  borrowed ${p.borrowed_usd ?? 'n/a'}${note(p.totals_unavailable_reason)}  HF ${p.health_factor ?? 'n/a'}${note(p.health_factor_unavailable_reason ?? pool)}`
       );
     }
   }
