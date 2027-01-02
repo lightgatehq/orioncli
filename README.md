@@ -49,6 +49,10 @@ ORION_API_KEY=sk-orion-… orioncli protocols
 | `orioncli contracts <protocol> [--limit N]` | a protocol's catalogued contracts with deployment provenance: type, wasm hash, factory, deployment ledger/time, discovery ledger (default 100 rows, max 1000) |
 | `orioncli positions <wallet>` | a wallet's DeFi positions across protocols |
 | `orioncli activities <wallet> [--limit N]` | a wallet's activity feed (default 50 rows, max 100) |
+| `orioncli sushi positions <wallet> [--at-ledger N]` | a wallet's open SushiSwap V3 positions: range, token amounts at the pool's last stored price, and fees credited so far |
+| `orioncli sushi pools` | SushiSwap V3 pools with their token balances |
+
+The `sushi` commands identify tokens by contract address, because a symbol such as USDC can be issued by anyone. They show no USD values. On an Orion API that does not serve SushiSwap yet they say so and exit with status 1.
 
 Example:
 
